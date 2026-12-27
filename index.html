@@ -7,10 +7,10 @@ section{background:white;border:1px solid #dde4ef;border-radius:18px;padding:22p
 .flex,form,#chips,nav{display:flex;align-items:center;gap:8px;flex-wrap:wrap}.flex{justify-content:space-between}button,input{font:inherit;padding:10px 14px;border:0;border-radius:9px}button{cursor:pointer;color:#344769;background:#edf2fa;font-weight:600}button:hover{filter:brightness(.94)}input{flex:1;min-width:150px;border:1px solid #bccae1}#go,.active{background:#2254da;color:white}#go{padding-inline:30px}button:disabled{opacity:.55}#chips{margin-top:14px}#chips button,nav button{padding:7px 11px}h2{font-size:18px;margin:0}p,small,footer{color:#62728a;font-size:13px}#msg{color:#aa4515}#plot{position:relative;margin-top:16px}svg{display:block;width:100%;touch-action:pan-y}#tip{position:absolute;top:4px;background:#132643ee;color:white;padding:12px;border-radius:9px;pointer-events:none;line-height:1.7;white-space:pre}
 table{width:100%;border-collapse:collapse;text-align:right}th,td{padding:13px 5px;border-top:1px solid #e6ebf4}th{font-size:12px;color:#63718c}td{font-weight:650}td:first-child,th:first-child{text-align:left}td small{font-weight:400;display:block}i{display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:6px}footer{line-height:1.8}
 @media(max-width:650px){main{padding:22px 10px}section{padding:14px}nav{gap:3px}nav button{padding:7px 5px;font-size:12px}#go{padding-inline:15px}td small{max-width:105px;font-size:11px}td{font-size:13px}}
-#sort{padding:6px;color:#2254da;white-space:nowrap}summary{cursor:pointer;color:#2254da}#choices{justify-content:flex-start;margin-top:12px}#choices button{padding:6px}input{font-size:16px}td{overflow-wrap:anywhere}@media(max-width:500px){td,th,td small{font-size:11px;padding:6px 1px}#sort{font-size:11px;padding:4px}}</style>
+#sort{padding:6px;color:#2254da;white-space:nowrap}summary{cursor:pointer;color:#2254da}#choices{justify-content:flex-start;margin-top:12px}#choices{max-height:36vh;overflow:auto}#filter{width:100%;margin-top:10px}#choices button{padding:9px}input{font-size:16px}td{overflow-wrap:anywhere}@media(max-width:500px){td,th,td small{font-size:11px;padding:6px 1px}#sort{font-size:11px;padding:4px}}</style>
 <main><h1><b>↗</b>米国株比較</h1>
 <section><form id="form"><input aria-label="ティッカー" id="ticker" placeholder="ティッカーを入力（例 AAPL, MSFT）" autocomplete="off"><button type="button" id="add">＋ 追加</button><button id="go">取得</button></form>
-<p>毎朝6時27分ごろ更新（日本時間）</p><details><summary>対応銘柄から選ぶ</summary><div class="flex" id="choices"></div></details><div id="chips"></div><div id="msg" role="status"></div></section>
+<p>毎朝6時27分ごろ更新（日本時間）</p><details><summary id="summary">対応銘柄から選ぶ</summary><input id="filter" type="search" placeholder="ティッカーで絞り込み" aria-label="銘柄を絞り込み"><div class="flex" id="choices"></div></details><div id="chips"></div><div id="msg" role="status"></div></section>
 <section><div class="flex"><h2>株価変動率</h2><nav></nav></div>
 <p id="dates">銘柄を選び「取得」を押してください。</p>
 <div id="plot"><svg height="320" aria-label="変動率の比較チャート"></svg><div id="tip" hidden></div></div>
@@ -128,10 +128,15 @@ function draw(){
 window.onresize=draw;draw()
 try{
  const saved=JSON.parse(localStorage.getItem('stock-pages-selection'))
- if(Array.isArray(saved)&&saved.length&&saved.every(s=>/^[A-Z][A-Z0-9-]{0,11}$/.test(s)))selected=saved
+ if(Array.isArray(saved)&&saved.length&&saved.every(s=>/^[A-Z][A-Z0-9-]{0,11}$/.test(s)))selected=saved.filter(s=>!"SPY QQQ VOO VTI VT SCHD SOXX SMH GLD TQQQ SOXL".split(" ").includes(s));if(!selected.length)selected=["AAPL","MSFT","NVDA"]
 }catch{}
 chips()
 fetch('./list.json',{cache:'no-store'}).then(r=>r.json()).then(list=>{
+ $('#summary').textContent='対応銘柄から選ぶ（個別株 '+list.length+'銘柄）'
+ $('#filter').oninput=e=>{
+   const query=e.target.value.normalize('NFKC').trim().toUpperCase().replaceAll('.','-')
+   for(const button of $('#choices').children)button.hidden=!button.textContent.includes(query)
+ }
  for(const symbol of list){
    const button=document.createElement('button')
    button.type='button'
@@ -142,6 +147,7 @@ fetch('./list.json',{cache:'no-store'}).then(r=>r.json()).then(list=>{
 }).catch(()=>{$('#choices').textContent='一覧を取得できませんでした。'})
 $('#form').requestSubmit()
 </script></html>
+
 
 
 

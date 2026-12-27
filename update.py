@@ -13,7 +13,7 @@ def history(symbol):
     with urlopen(Request(url, headers={"User-Agent": "Mozilla/5.0"}), timeout=15) as response:
         result = json.load(response)["chart"]["result"][0]
     meta = result["meta"]
-    if meta["currency"] != "USD" or meta["instrumentType"] not in ("EQUITY", "ETF"):
+    if meta["currency"] != "USD" or meta["instrumentType"] != "EQUITY":
         raise ValueError()
     prices = {}
     for stamp, price in zip(result["timestamp"], result["indicators"]["quote"][0]["close"]):
@@ -44,6 +44,9 @@ if __name__ == "__main__":
     folder = Path("public/history")
     folder.mkdir(parents=True, exist_ok=True)
     symbols = sorted(set(Path("symbols.txt").read_text().upper().replace(".", "-").split()))
+    for old in folder.glob("*.json"):
+        if old.stem not in symbols:
+            old.unlink()
     with ThreadPoolExecutor(max_workers=3) as pool:
         count = sum(pool.map(download, symbols))
     available = [s for s in symbols if (folder / (s + ".json")).exists()]
@@ -52,3 +55,4 @@ if __name__ == "__main__":
         raise SystemExit("Insufficient data, keeping previous deployment")
     Path("public/list.json").write_text(json.dumps(available))
     Path("public/index.html").write_bytes(Path("index.html").read_bytes())
+
