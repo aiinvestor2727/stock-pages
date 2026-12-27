@@ -1,0 +1,147 @@
+<!doctype html><html lang="ja"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>米国株比較</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f3f6fb;color:#152844;font:14px system-ui,sans-serif;font-variant-numeric:tabular-nums}
+main{max-width:1110px;margin:auto;padding:32px 4%}h1{font-size:26px;margin:0 0 22px}h1 b{background:#2254da;color:white;border-radius:10px;padding:4px 9px;margin-right:12px}
+section{background:white;border:1px solid #dde4ef;border-radius:18px;padding:22px;margin:16px 0;box-shadow:0 4px 16px #17316b06}
+.flex,form,#chips,nav{display:flex;align-items:center;gap:8px;flex-wrap:wrap}.flex{justify-content:space-between}button,input{font:inherit;padding:10px 14px;border:0;border-radius:9px}button{cursor:pointer;color:#344769;background:#edf2fa;font-weight:600}button:hover{filter:brightness(.94)}input{flex:1;min-width:150px;border:1px solid #bccae1}#go,.active{background:#2254da;color:white}#go{padding-inline:30px}button:disabled{opacity:.55}#chips{margin-top:14px}#chips button,nav button{padding:7px 11px}h2{font-size:18px;margin:0}p,small,footer{color:#62728a;font-size:13px}#msg{color:#aa4515}#plot{position:relative;margin-top:16px}svg{display:block;width:100%;touch-action:pan-y}#tip{position:absolute;top:4px;background:#132643ee;color:white;padding:12px;border-radius:9px;pointer-events:none;line-height:1.7;white-space:pre}
+table{width:100%;border-collapse:collapse;text-align:right}th,td{padding:13px 5px;border-top:1px solid #e6ebf4}th{font-size:12px;color:#63718c}td{font-weight:650}td:first-child,th:first-child{text-align:left}td small{font-weight:400;display:block}i{display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:6px}footer{line-height:1.8}
+@media(max-width:650px){main{padding:22px 10px}section{padding:14px}nav{gap:3px}nav button{padding:7px 5px;font-size:12px}#go{padding-inline:15px}td small{max-width:105px;font-size:11px}td{font-size:13px}}
+#sort{padding:6px;color:#2254da;white-space:nowrap}summary{cursor:pointer;color:#2254da}#choices{justify-content:flex-start;margin-top:12px}#choices button{padding:6px}input{font-size:16px}td{overflow-wrap:anywhere}@media(max-width:500px){td,th,td small{font-size:11px;padding:6px 1px}#sort{font-size:11px;padding:4px}}</style>
+<main><h1><b>↗</b>米国株比較</h1>
+<section><form id="form"><input aria-label="ティッカー" id="ticker" placeholder="ティッカーを入力（例 AAPL, MSFT）" autocomplete="off"><button type="button" id="add">＋ 追加</button><button id="go">取得</button></form>
+<p>毎朝6時27分ごろ更新（日本時間）</p><details><summary>対応銘柄から選ぶ</summary><div class="flex" id="choices"></div></details><div id="chips"></div><div id="msg" role="status"></div></section>
+<section><div class="flex"><h2>株価変動率</h2><nav></nav></div>
+<p id="dates">銘柄を選び「取得」を押してください。</p>
+<div id="plot"><svg height="320" aria-label="変動率の比較チャート"></svg><div id="tip" hidden></div></div>
+<table><thead><tr><th>銘柄</th><th>基準値</th><th>最終値</th><th id="changeHeader" aria-sort="none"><button id="sort">変動率 ↕</button></th></tr></thead><tbody></tbody></table>
+<p id="note"></p></section>
+<footer>データ提供元 Yahoo Finance ／ 米ドル建て日足・配当を含まない株価変動率<br>年初来はその年の最初の取引日の終値、それ以外は指定期間前の同日（休場日は直前の取引日）を基準とします。取引中の値は暫定で、配信に遅れが生じる場合があります。</footer></main>
+<script>
+const $=s=>document.querySelector(s),svg=$('svg'),tip=$('#tip'),input=$('#ticker')
+const periods=['年初来','1か月','3か月','6か月','1年','3年','5年'],colors=['#235de4','#009681','#e47918','#9348d3','#dc427b','#0088bd','#8c7133','#545997']
+let order=0
+$('#sort').onclick=()=>{
+ order=order===-1?1:-1
+ $('#sort').textContent=order===-1?'変動率 ↓':'変動率 ↑'
+ $('#changeHeader').setAttribute('aria-sort',order===-1?'descending':'ascending')
+ draw()
+}
+let selected=['AAPL','MSFT','NVDA'],data=[],period=0
+function chips(){
+ $('#chips').replaceChildren(...selected.map(s=>{
+ const b=document.createElement('button');b.textContent=s+'  ×'
+ b.onclick=()=>{selected=selected.filter(x=>x!==s);chips()};return b
+ }))
+}
+chips()
+function add(){
+ const list=input.value.normalize('NFKC').toUpperCase().replaceAll('.','-').split(/[、,\s]+/).filter(Boolean)
+ if(list.some(s=>!/^[A-Z][A-Z0-9-]{0,11}$/.test(s))){$('#msg').textContent='ティッカーを半角英数字で確認してください。';return false}
+ selected=[...new Set([...selected,...list])];input.value='';chips();$('#msg').textContent='';return true
+}
+$('#add').onclick=add
+$('#form').onsubmit=async e=>{
+ e.preventDefault()
+ if(!add())return
+ if(!selected.length){$('#msg').textContent='ティッカーを入力してください。';return}
+ try{localStorage.setItem('stock-pages-selection',JSON.stringify(selected))}catch{} const symbols=[...selected],go=$('#go')
+ go.disabled=true;go.textContent='取得中…'
+ const results=await Promise.allSettled(symbols.map(async s=>{
+ const r=await fetch('./history/'+s+'.json',{cache:'no-store'});if(!r.ok)throw Error()
+ const d=await r.json();d.days=Object.keys(d.prices).sort();return d
+ }))
+ data=results.flatMap(r=>r.status==='fulfilled'?[r.value]:[])
+ const failed=symbols.filter((s,i)=>results[i].status==='rejected')
+ $('#msg').textContent=failed.length?'取得できませんでした　'+failed.join(', ')+'　対応銘柄と通信環境をご確認ください。':''
+ go.disabled=false;go.textContent='取得';draw()
+}
+periods.forEach((label,i)=>{
+ const b=document.createElement('button');b.textContent=label;b.onclick=()=>{period=i;draw()};$('nav').append(b)
+})
+function cutoff(end,index){
+ const [y,m,d]=end.split('-').map(Number)
+ if(!index)return y+'-01-01'
+ const month=m-1-[0,1,3,6,12,36,60][index]
+ const last=new Date(Date.UTC(y,month+1,0)).getUTCDate()
+ return new Date(Date.UTC(y,month,Math.min(d,last))).toISOString().slice(0,10)
+}
+const pct=x=>(x>0?'+':'')+x.toFixed(2)+'%',usd=x=>'$'+x.toFixed(x<1?4:2)
+function draw(){
+ document.querySelectorAll('nav button').forEach((b,i)=>b.classList.toggle('active',i===period))
+ tip.hidden=true;svg.onpointermove=null;svg.replaceChildren();$('tbody').replaceChildren();$('#note').textContent=''
+ if(!data.length){$('#dates').textContent='銘柄を選び「取得」を押してください。';return}
+ const end=data.map(d=>d.days.at(-1)).sort().at(-1),target=cutoff(end,period)
+ let partial=false
+ const firstDay=period===0?data.map(d=>d.days.find(day=>day>=target)).filter(Boolean).sort()[0]:target
+ const lines=data.filter(d=>period!==0||d.days.at(-1)>=target).map(({symbol,name,prices,days},i)=>{
+ const start=period===0?days.find(day=>day>=target):days.findLast(day=>day<=target)||days[0],last=days.at(-1),base=prices[start],color=colors[i%8]
+ if(start>firstDay)partial=true
+ const points=days.filter(day=>day>=start).map(day=>({day,v:(prices[day]/base-1)*100}))
+ const change=points.at(-1).v,row=$('tbody').insertRow()
+ row.innerHTML='<td><i style="background:'+color+'"></i>'+symbol+'<small></small></td><td>'+usd(base)+'<small>'+start+(start>firstDay?' *':'')+'</small></td><td>'+usd(prices[last])+'<small>'+last+'</small></td><td style="color:'+(change<0?'#bd3453':'#007e67')+'">'+(points.length>1||period===0?pct(change):'—')+'</td>'
+ row.querySelector('small').textContent=name
+ return {symbol,points,color,row,value:points.length>1||period===0?change:null}
+ })
+ if(partial)$('#note').textContent='* 履歴が短いため、取得できた最初の取引日を基準にしています。'
+ if(order){
+   const ranked=[...lines].sort((a,b)=>{
+     if(a.value===null||b.value===null)return Number(a.value===null)-Number(b.value===null)
+     return order*(a.value-b.value)
+   })
+   $('tbody').append(...ranked.map(item=>item.row))
+ }
+ if(lines.length<data.length)$("#note").textContent+=" 当年の取引データがない銘柄は除外しています。"
+ const days=[...new Set(lines.flatMap(l=>l.points.map(p=>p.day)))].sort()
+ $('#dates').textContent=days[0]+' 〜 '+end+'　｜　基準値を 0% として比較'
+ const w=svg.clientWidth,h=320,left=w<480?62:76,right=w-26
+ const idx=new Map(days.map((d,i)=>[d,i])),x=i=>left+i*(right-left)/Math.max(1,days.length-1)
+ let lo=0,hi=0
+ for(const l of lines)for(const p of l.points){lo=Math.min(lo,p.v);hi=Math.max(hi,p.v)}
+ const unit=10**Math.floor(Math.log10((hi-lo||1)/5)),step=Math.ceil((hi-lo||1)/5/unit)*unit
+ lo=Math.floor(lo/step)*step;hi=Math.ceil(hi/step)*step||step
+ const y=v=>280-260*(v-lo)/(hi-lo)
+ let html='<g fill="#667793" font-size="11">'
+ for(let i=0;i<=Math.round((hi-lo)/step);i++){
+ const v=lo+i*step
+ html+='<path stroke="'+(Math.abs(v)<step/2?'#94a7c1':'#e6edf6')+'" d="M'+left+' '+y(v)+'H'+right+'"/><text x="'+(left-7)+'" y="'+(y(v)+4)+'" text-anchor="end">'+Number(v.toFixed(3))+'%</text>'
+ }
+ const n=Math.min(days.length,w<480?4:7)
+ for(let k=0;k<n;k++){
+ const i=Math.round(k*(days.length-1)/Math.max(1,n-1))
+ html+='<text x="'+x(i)+'" y="306" text-anchor="middle">'+(days.length>250?days[i].slice(0,7):days[i].slice(5))+'</text>'
+ }
+ for(const {points,color} of lines){
+ const coords=points.map(p=>[x(idx.get(p.day)).toFixed(2),y(p.v).toFixed(2)])
+ const [a,b]=coords.at(-1)
+ html+='<polyline fill="none" stroke="'+color+'" stroke-width="2" stroke-linejoin="round" points="'+coords.join(' ')+'"/><circle cx="'+a+'" cy="'+b+'" r="4" fill="'+color+'"/>'
+ }
+ svg.innerHTML=html+'</g><path id="cursor" stroke="#8395af" stroke-dasharray="4 3"/>'
+ svg.onpointermove=e=>{
+ const i=Math.max(0,Math.min(days.length-1,Math.round((e.clientX-svg.getBoundingClientRect().left-left)/(right-left)*(days.length-1))))
+ $('#cursor').setAttribute('d','M'+x(i)+' 15V280')
+ tip.textContent=[days[i],...lines.map(l=>{const p=l.points.find(p=>p.day===days[i]);return l.symbol+'   '+(p?pct(p.v):'—')})].join('\n')
+ tip.hidden=false;tip.style.left=Math.max(0,x(i)>w/2?x(i)-tip.offsetWidth-8:x(i)+8)+'px'
+ }
+ svg.onpointerleave=()=>{tip.hidden=true;$('#cursor')?.removeAttribute('d')}
+}
+window.onresize=draw;draw()
+try{
+ const saved=JSON.parse(localStorage.getItem('stock-pages-selection'))
+ if(Array.isArray(saved)&&saved.length&&saved.every(s=>/^[A-Z][A-Z0-9-]{0,11}$/.test(s)))selected=saved
+}catch{}
+chips()
+fetch('./list.json',{cache:'no-store'}).then(r=>r.json()).then(list=>{
+ for(const symbol of list){
+   const button=document.createElement('button')
+   button.type='button'
+   button.textContent=symbol
+   button.onclick=()=>{if(!selected.includes(symbol)){selected.push(symbol);chips()}}
+   $('#choices').append(button)
+ }
+}).catch(()=>{$('#choices').textContent='一覧を取得できませんでした。'})
+$('#form').requestSubmit()
+</script></html>
+
+
+
